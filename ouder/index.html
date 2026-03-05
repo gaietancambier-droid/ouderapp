@@ -1,0 +1,395 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="theme-color" content="#4CAF50">
+<link rel="manifest" href="manifest.json">
+<title>Ouder Beheer App</title>
+<style>
+body { font-family: Arial; padding: 20px; margin:0; background:#f9f9f9; }
+h1,h2 { margin-bottom:10px; }
+button { margin-left:5px;margin-bottom:5px;cursor:pointer;border:none;border-radius:5px;padding:6px 12px;background:#4CAF50;color:white; }
+button:hover { background:#45a049; }
+input { padding:6px; border-radius:5px; border:1px solid #ccc; margin-bottom:5px; width:200px; display:block; }
+li { margin-bottom:5px; background:#f0f0f0; padding:5px 10px; border-radius:5px; }
+#knoppenContainer button { display:block; margin:10px 0; width:100%; }
+</style>
+</head>
+<body>
+
+<h1>⚙️ Ouder App</h1>
+
+<label>Kind filter:
+<select id="kindFilter">
+  <option value="Neeltje">Neeltje</option>
+  <option value="Jokke">Jokke</option>
+</select>
+</label>
+
+<h2>💵 Saldo: €<span id="saldo">0</span></h2>
+
+<!-- Standaard view -->
+<div id="standaardView">
+  <div id="knoppenContainer">
+    <button id="btnGeschiedenisTaken">Geschiedenis Inkomsten</button>
+    <button id="btnGeschiedenisUitgaven">Geschiedenis Uitgaven</button>
+    <button id="btnTakenlijst">Takenlijst</button>
+    <button id="btnBoetes">Boetes</button>
+    <button id="btnExtra">Extra</button>
+  </div>
+  <h2>🔔 Meldingen</h2>
+  <ul id="meldingenLijst"></ul>
+</div>
+
+<!-- Takenlijst view -->
+<div id="takenlijstView" style="display:none;">
+  <button id="btnTerugTakenlijst">← Terug</button>
+  <h2>📋 Takenlijst</h2>
+  <input id="taakNaamTakenlijst" placeholder="Taak naam">
+  <input id="taakBedragTakenlijst" type="number" placeholder="Bedrag">
+  <button id="btnToevoegenTakenlijst">Toevoegen</button>
+  <input id="zoekTaken" placeholder="Zoek in taken">
+  <ul id="takenLijstTakenlijst"></ul>
+</div>
+
+<!-- Boetes view -->
+<div id="boetesView" style="display:none;">
+  <button id="btnTerugBoetes">← Terug</button>
+  <h2>🚨 Boetes</h2>
+  <input id="boeteReden" placeholder="Reden van de boete">
+  <input id="boeteBedrag" type="number" placeholder="Bedrag">
+  <button id="btnVoegBoeteToe">Voeg boete toe</button>
+  <input id="zoekBoetes" placeholder="Zoek in boetes">
+  <ul id="boetesLijst"></ul>
+</div>
+
+<!-- Extra view -->
+<div id="extraView" style="display:none;">
+  <button id="btnTerugExtra">← Terug</button>
+  <h2>🎁 Extra</h2>
+  <h3>Zakgeld</h3>
+  <input id="zakgeldBedrag" type="number" placeholder="Bedrag">
+  <button id="btnVoegZakgeldToe">Voeg toe</button>
+  <h3>Cash toevoegen</h3>
+  <input id="zakgeldCashBedrag" type="number" placeholder="Bedrag">
+  <button id="btnVoegZakgeldCashToe">Voeg cash toe</button>
+</div>
+
+<!-- Geschiedenis view -->
+<div id="geschiedenisView" style="display:none;">
+  <button id="btnGeschiedenisSwitch">Schakel Geschiedenis</button>
+  <button id="btnTerugGeschiedenis">← Terug</button>
+  <h2 id="geschiedenisTitel">📜 Geschiedenis</h2>
+  <input id="zoekGeschiedenis" placeholder="Zoek in geschiedenis">
+  <ul id="geschiedenisLijst"></ul>
+</div>
+
+<!-- Firebase SDK -->
+<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-database-compat.js"></script>
+
+<script>
+// Firebase configuratie
+const firebaseConfig = {
+  apiKey: "AIzaSyCzIH7HlaWL7-PiFtRBSXL2LC35gvPLVbs",
+  authDomain: "bankaart-neeltje.firebaseapp.com",
+  databaseURL: "https://bankaart-neeltje-default-rtdb.europe-west1.firebasedatabase.app",
+  projectId: "bankaart-neeltje",
+  storageBucket: "bankaart-neeltje.firebasestorage.app",
+  messagingSenderId: "1068377918063",
+  appId: "1:1068377918063:web:fe7b2751d64e9b52d09b9a"
+};
+firebase.initializeApp(firebaseConfig);
+const db = firebase.database();
+
+// Elementen
+const kindFilter = document.getElementById("kindFilter");
+const saldoSpan = document.getElementById("saldo");
+
+const standaardView = document.getElementById("standaardView");
+const takenlijstView = document.getElementById("takenlijstView");
+const boetesView = document.getElementById("boetesView");
+const extraView = document.getElementById("extraView");
+const geschiedenisView = document.getElementById("geschiedenisView");
+
+const lijstTakenlijst = document.getElementById("takenLijstTakenlijst");
+const lijstBoetes = document.getElementById("boetesLijst");
+const lijstGeschiedenis = document.getElementById("geschiedenisLijst");
+
+const btnGeschiedenisTaken = document.getElementById("btnGeschiedenisTaken");
+const btnGeschiedenisUitgaven = document.getElementById("btnGeschiedenisUitgaven");
+const btnTerugGeschiedenis = document.getElementById("btnTerugGeschiedenis");
+const btnGeschiedenisSwitch = document.getElementById("btnGeschiedenisSwitch");
+
+const btnTakenlijst = document.getElementById("btnTakenlijst");
+const btnBoetes = document.getElementById("btnBoetes");
+const btnExtra = document.getElementById("btnExtra");
+
+const btnTerugTakenlijst = document.getElementById("btnTerugTakenlijst");
+const btnTerugBoetes = document.getElementById("btnTerugBoetes");
+const btnTerugExtra = document.getElementById("btnTerugExtra");
+
+const zakgeldInput = document.getElementById("zakgeldBedrag");
+const zakgeldCashInput = document.getElementById("zakgeldCashBedrag");
+const btnVoegZakgeldToe = document.getElementById("btnVoegZakgeldToe");
+const btnVoegZakgeldCashToe = document.getElementById("btnVoegZakgeldCashToe");
+
+const taakNaamTakenlijst = document.getElementById("taakNaamTakenlijst");
+const taakBedragTakenlijst = document.getElementById("taakBedragTakenlijst");
+const btnToevoegenTakenlijst = document.getElementById("btnToevoegenTakenlijst");
+const boeteReden = document.getElementById("boeteReden");
+const boeteBedrag = document.getElementById("boeteBedrag");
+const btnVoegBoeteToe = document.getElementById("btnVoegBoeteToe");
+
+const zoekTaken = document.getElementById("zoekTaken");
+const zoekBoetes = document.getElementById("zoekBoetes");
+const zoekGeschiedenis = document.getElementById("zoekGeschiedenis");
+const geschiedenisTitel = document.getElementById("geschiedenisTitel");
+
+// Firebase refs
+const takenRef = db.ref("taken");
+const boetesRef = db.ref("boetes");
+
+// Hulpfunctie refs per kind
+function refs(kind){
+  return { saldoRef: db.ref(`kindSaldo/${kind}`), geschiedenisRef: db.ref(`geschiedenis/${kind}`) };
+}
+
+// Update saldo realtime
+function updateSaldo(kind){
+  refs(kind).saldoRef.on("value", snap => {
+    saldoSpan.innerText = snap.val() ?? 0;
+  });
+}
+
+// =======================
+// Takenlijst functies
+// =======================
+function refreshTakenlijst(){
+  lijstTakenlijst.innerHTML = "";
+  takenRef.once("value", snap=>{
+    snap.forEach(child=>{
+      const d = child.val();
+      const li = document.createElement("li");
+      li.textContent = `${d.naam} (€${d.bedrag}) `;
+      const btnDel = document.createElement("button");
+      btnDel.textContent = "❌";
+      btnDel.onclick = ()=> {
+        takenRef.child(child.key).remove();
+        refreshTakenlijst();
+      };
+      li.appendChild(btnDel);
+      lijstTakenlijst.appendChild(li);
+    });
+  });
+}
+btnToevoegenTakenlijst.onclick = ()=>{
+  const naam = taakNaamTakenlijst.value.trim();
+  const bedrag = Number(taakBedragTakenlijst.value);
+  if(!naam || bedrag <= 0) return;
+  takenRef.push({ naam, bedrag });
+  taakNaamTakenlijst.value=""; taakBedragTakenlijst.value="";
+};
+
+// Zoek in taken
+zoekTaken.addEventListener("input", ()=>{
+  const filter = zoekTaken.value.toLowerCase();
+  Array.from(lijstTakenlijst.children).forEach(li=>{
+    li.style.display = li.textContent.toLowerCase().includes(filter) ? "" : "none";
+  });
+});
+
+// =======================
+// Boetes functies
+// =======================
+function refreshBoeteslijst(){
+  lijstBoetes.innerHTML = "";
+  boetesRef.once("value", snap=>{
+    snap.forEach(child=>{
+      const d = child.val();
+      const li = document.createElement("li");
+      li.textContent = `${d.reden} (€${d.bedrag}) `;
+
+      const btnGoed = document.createElement("button");
+      btnGoed.textContent="✅";
+     btnGoed.onclick = ()=>{
+  const kind = kindFilter.value;
+  refs(kind).saldoRef.get().then(snapSaldo=>{
+
+    // Saldo direct aanpassen
+    refs(kind).saldoRef.set((snapSaldo.val()||0)-d.bedrag);
+
+    // Toevoegen aan geschiedenis
+    db.ref(`geschiedenis/${kind}`).push({
+      type: "uitgave",
+      taak: d.reden,
+      bedrag: d.bedrag,
+      tijd: Date.now()
+    });
+
+    // NIETS verwijderen uit boetesRef
+    // De boete blijft in de lijst
+  });
+};
+
+      const btnAfkeur = document.createElement("button");
+      btnAfkeur.textContent="❌";
+      btnAfkeur.onclick = ()=>{
+        boetesRef.child(child.key).remove();
+        refreshBoeteslijst();
+      };
+
+      li.appendChild(btnGoed);
+      li.appendChild(btnAfkeur);
+      lijstBoetes.appendChild(li);
+    });
+  });
+}
+
+btnVoegBoeteToe.onclick = ()=>{
+  const reden = boeteReden.value.trim();
+  const bedrag = Number(boeteBedrag.value);
+  if(!reden || bedrag <= 0) return;
+  boetesRef.push({ reden, bedrag });
+  boeteReden.value=""; boeteBedrag.value="";
+  refreshBoeteslijst()
+};
+
+// Zoek in boetes
+zoekBoetes.addEventListener("input", ()=>{
+  const filter = zoekBoetes.value.toLowerCase();
+  Array.from(lijstBoetes.children).forEach(li=>{
+    li.style.display = li.textContent.toLowerCase().includes(filter) ? "" : "none";
+  });
+});
+
+// =======================
+// Zakgeld functies
+// =======================
+btnVoegZakgeldToe.onclick = ()=>{
+  const bedrag = Number(zakgeldInput.value);
+  if(bedrag <=0) return;
+  const kind = kindFilter.value;
+  refs(kind).saldoRef.get().then(snap=>{
+    refs(kind).saldoRef.set((snap.val()||0)+bedrag);
+    refs(kind).geschiedenisRef.push({ type:"taak", taak:"Zakgeld", bedrag, tijd:Date.now() });
+    zakgeldInput.value="";
+  });
+};
+
+btnVoegZakgeldCashToe.onclick = ()=>{
+  const bedrag = Number(zakgeldCashInput.value);
+  if(bedrag <=0) return;
+  const kind = kindFilter.value;
+  refs(kind).saldoRef.get().then(snap=>{
+    refs(kind).saldoRef.set((snap.val()||0)+bedrag);
+    refs(kind).geschiedenisRef.push({ type:"taak", taak:"Zakgeld Cash", bedrag, tijd:Date.now() });
+    zakgeldCashInput.value="";
+  });
+};
+
+// =======================
+// Geschiedenis functies
+// =======================
+let huidigeGeschiedenisType = "taak";
+function showGeschiedenis(kind,type){
+  huidigeGeschiedenisType = type;
+  standaardView.style.display="none";
+  takenlijstView.style.display="none";
+  boetesView.style.display="none";
+  extraView.style.display="none";
+  geschiedenisView.style.display="block";
+  lijstGeschiedenis.innerHTML="";
+  zoekGeschiedenis.value="";
+
+  geschiedenisTitel.textContent = type==="taak" ? "📜 Geschiedenis Inkomsten" : "💸 Geschiedenis Uitgaven";
+  btnGeschiedenisSwitch.textContent = type==="taak" ? "Geschiedenis Uitgaven" : "Geschiedenis Inkomsten";
+
+  refs(kind).geschiedenisRef.once("value", snap => {
+    const items = [];
+    snap.forEach(child => {
+      const d = child.val();
+      if(type === "taak" && d.type === "taak") {
+        // Alle inkomsten: gewone taken + zakgeld + zakgeld cash
+        items.push(d);
+      }
+      if(type === "uitgave" && d.type === "uitgave") {
+        items.push(d);
+      }
+    });
+
+    // Sorteer van nieuw naar oud
+    items.sort((a,b)=>b.tijd - a.tijd);
+
+    // Voeg toe aan lijst
+    items.forEach(d=>{
+      const li = document.createElement("li");
+      li.textContent = `${new Date(d.tijd).toLocaleString()} – ${d.taak}: €${d.bedrag}`;
+      lijstGeschiedenis.appendChild(li);
+    });
+  });
+}
+
+// Zoek in geschiedenis
+zoekGeschiedenis.addEventListener("input", ()=>{
+  const filter = zoekGeschiedenis.value.toLowerCase();
+  Array.from(lijstGeschiedenis.children).forEach(li=>{
+    li.style.display = li.textContent.toLowerCase().includes(filter) ? "" : "none";
+  });
+});
+
+// =======================
+// Navigatie knoppen
+// =======================
+btnTakenlijst.onclick = ()=>{
+  standaardView.style.display="none";
+  takenlijstView.style.display="block";
+  refreshTakenlijst();
+};
+btnBoetes.onclick = ()=>{
+  standaardView.style.display="none";
+  boetesView.style.display="block";
+  refreshBoeteslijst();
+};
+btnExtra.onclick = ()=>{
+  standaardView.style.display="none";
+  extraView.style.display="block";
+};
+btnGeschiedenisTaken.onclick = ()=>showGeschiedenis(kindFilter.value,"taak");
+btnGeschiedenisUitgaven.onclick = ()=>showGeschiedenis(kindFilter.value,"uitgave");
+
+btnTerugTakenlijst.onclick = ()=>{
+  takenlijstView.style.display="none";
+  standaardView.style.display="block";
+};
+btnTerugBoetes.onclick = ()=>{
+  boetesView.style.display="none";
+  standaardView.style.display="block";
+};
+btnTerugExtra.onclick = ()=>{
+  extraView.style.display="none";
+  standaardView.style.display="block";
+};
+btnTerugGeschiedenis.onclick = ()=>{
+  geschiedenisView.style.display="none";
+  standaardView.style.display="block";
+};
+btnGeschiedenisSwitch.onclick = ()=>{
+  showGeschiedenis(kindFilter.value,huidigeGeschiedenisType==="taak"?"uitgave":"taak");
+};
+
+// =======================
+// Init
+// =======================
+updateSaldo(kindFilter.value);
+kindFilter.addEventListener("change", ()=>{
+  updateSaldo(kindFilter.value);
+  if(geschiedenisView.style.display!=="none"){
+    showGeschiedenis(kindFilter.value,huidigeGeschiedenisType);
+  }
+});
+</script>
+
+</body>
+</html>

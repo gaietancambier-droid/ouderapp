@@ -1,0 +1,254 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="theme-color" content="#4CAF50">
+<link rel="manifest" href="/ouder/manifest.json">
+<title>Ouder Beheer App</title>
+<style>
+body { font-family: Arial; padding: 20px; }
+button { margin-left: 5px; margin-bottom: 5px; }
+li { margin-bottom: 5px; }
+#btnTerug, #btnGeschiedenisTaken, #btnGeschiedenisUitgaven { margin-top: 10px; }
+#zoekGeschiedenis { margin-top: 10px; margin-bottom: 10px; width: 200px; }
+</style>
+</head>
+<body>
+
+<h1>⚙️ Ouder App</h1>
+
+<label>Kind filter:
+<select id="kindFilter">
+  <option value="Neeltje">Neeltje</option>
+  <option value="Jokke">Jokke</option>
+</select>
+</label>
+
+<h2>💵 Saldo: €<span id="saldo">0</span></h2>
+
+<div id="standaardView">
+  <button id="btnGeschiedenisTaken">Geschiedenis Taken</button>
+  <button id="btnGeschiedenisUitgaven">Geschiedenis Uitgaven</button>
+
+  <h2>📋 Taken</h2>
+  <input id="taakNaam" placeholder="Taak naam">
+  <input id="taakBedrag" type="number" placeholder="Bedrag">
+  <button onclick="taakToevoegen()">Toevoegen</button>
+  <ul id="takenLijst"></ul>
+
+  <h2>🔔 Meldingen</h2>
+  <ul id="meldingenLijst"></ul>
+</div>
+
+<div id="geschiedenisView" style="display:none;">
+  <h2 id="geschiedenisTitel">📜 Geschiedenis</h2>
+  <button id="btnGeschiedenisSwitch">Schakel Geschiedenis</button>
+  <input id="zoekGeschiedenis" placeholder="Zoek in geschiedenis">
+  <button id="btnTerug">Terug</button>
+  <ul id="geschiedenisLijst"></ul>
+</div>
+
+<!-- Firebase SDK -->
+<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-database-compat.js"></script>
+
+<script>
+// 🔥 Firebase configuratie
+const firebaseConfig = {
+  apiKey: "AIzaSyCzIH7HlaWL7-PiFtRBSXL2LC35gvPLVbs",
+  authDomain: "bankaart-neeltje.firebaseapp.com",
+  databaseURL: "https://bankaart-neeltje-default-rtdb.europe-west1.firebasedatabase.app",
+  projectId: "bankaart-neeltje",
+  storageBucket: "bankaart-neeltje.firebasestorage.app",
+  messagingSenderId: "1068377918063",
+  appId: "1:1068377918063:web:fe7b2751d64e9b52d09b9a"
+};
+firebase.initializeApp(firebaseConfig);
+const db = firebase.database();
+
+// Elementen
+const takenRef = db.ref("taken");
+const lijstTaken = document.getElementById("takenLijst");
+const lijstMeldingen = document.getElementById("meldingenLijst");
+const lijstGeschiedenis = document.getElementById("geschiedenisLijst");
+const kindFilter = document.getElementById("kindFilter");
+const saldoSpan = document.getElementById("saldo");
+const standaardView = document.getElementById("standaardView");
+const geschiedenisView = document.getElementById("geschiedenisView");
+const geschiedenisTitel = document.getElementById("geschiedenisTitel");
+const btnTerug = document.getElementById("btnTerug");
+const btnGeschiedenisTaken = document.getElementById("btnGeschiedenisTaken");
+const btnGeschiedenisUitgaven = document.getElementById("btnGeschiedenisUitgaven");
+const btnGeschiedenisSwitch = document.getElementById("btnGeschiedenisSwitch");
+const zoekGeschiedenis = document.getElementById("zoekGeschiedenis");
+
+let huidigeGeschiedenisType = "taak";
+
+// Refs per kind
+function refs(kind){
+  return {
+    saldoRef: db.ref(`kindSaldo/${kind}`),
+    goedRef: db.ref(`goedkeuringen/${kind}`),
+    ouderMeldingenRef: db.ref(`ouderMeldingen/${kind}`),
+    geschiedenisRef: db.ref(`geschiedenis/${kind}`)
+  };
+}
+
+// Taken
+takenRef.on("value", snap => {
+  lijstTaken.innerHTML = "";
+  snap.forEach(child => {
+    const d = child.val();
+    const li = document.createElement("li");
+    li.textContent = `${d.naam} (€${d.bedrag})`;
+    const btn = document.createElement("button");
+    btn.textContent = "❌";
+    btn.onclick = () => takenRef.child(child.key).remove();
+    li.appendChild(btn);
+    lijstTaken.appendChild(li);
+  });
+});
+
+function taakToevoegen(){
+  const naam = document.getElementById("taakNaam").value;
+  const bedrag = Number(document.getElementById("taakBedrag").value);
+  if(!naam || bedrag <= 0) return;
+  takenRef.push({ naam, bedrag });
+  document.getElementById("taakNaam").value = "";
+  document.getElementById("taakBedrag").value = "";
+}
+
+// Saldo
+function updateSaldo(kind){
+  refs(kind).saldoRef.on("value", snap => {
+    saldoSpan.innerText = snap.val() ?? 0;
+  });
+}
+
+// Meldingen
+function listenMeldingen(kind){
+  const { goedRef, ouderMeldingenRef } = refs(kind);
+  goedRef.off();
+  ouderMeldingenRef.off();
+  lijstMeldingen.innerHTML = "";
+
+  goedRef.on("child_added", snap => {
+    const data = snap.val();
+    const li = document.createElement("li");
+    const takenStr = data.taken.map(t => `${t.naam} (€${t.bedrag})`).join(", ");
+    li.textContent = `${data.kind} wil taken afronden: ${takenStr} – €${data.totaal}`;
+
+    const btnGoed = document.createElement("button");
+    btnGoed.textContent = "✅";
+    btnGoed.onclick = () => {
+      const r = refs(data.kind);
+      r.saldoRef.get().then(s => r.saldoRef.set((s.val() ?? 0) + data.totaal));
+      data.taken.forEach(t => {
+        refs(data.kind).geschiedenisRef.push({
+          type: "taak",
+          taak: t.naam,
+          bedrag: t.bedrag,
+          tijd: Date.now()
+        });
+      });
+      refs(data.kind).goedRef.child(snap.key).remove();
+      li.remove();
+    };
+
+    const btnAfkeur = document.createElement("button");
+    btnAfkeur.textContent = "❌";
+    btnAfkeur.onclick = () => {
+      refs(data.kind).goedRef.child(snap.key).remove();
+      li.remove();
+    };
+
+    li.appendChild(btnGoed);
+    li.appendChild(btnAfkeur);
+    lijstMeldingen.appendChild(li);
+  });
+
+  ouderMeldingenRef.on("child_added", snap => {
+    const d = snap.val();
+    const li = document.createElement("li");
+    li.textContent = `💸 ${d.kind} gaf €${d.bedrag} uit aan ${d.taak}`;
+    const btn = document.createElement("button");
+    btn.textContent = "OK";
+    btn.onclick = () => { ouderMeldingenRef.child(snap.key).remove(); li.remove(); };
+    li.appendChild(btn);
+    lijstMeldingen.appendChild(li);
+  });
+}
+
+// Geschiedenis
+function showGeschiedenis(kind, type){
+  huidigeGeschiedenisType = type;
+  standaardView.style.display = "none";
+  geschiedenisView.style.display = "block";
+  lijstGeschiedenis.innerHTML = "";
+  zoekGeschiedenis.value = "";
+
+  // Titel bovenaan
+  geschiedenisTitel.textContent = type === "taak" ? "📜 Geschiedenis Taken" : "💸 Geschiedenis Uitgaven";
+
+  // Dynamische knoptekst
+  btnGeschiedenisSwitch.textContent = type === "taak" ? "Geschiedenis Uitgaven" : "Geschiedenis Taken";
+
+  // Data ophalen
+  refs(kind).geschiedenisRef.once("value", snap => {
+    const items = [];
+    snap.forEach(c => {
+      const d = c.val();
+      if(d.type === type) items.push(d);
+    });
+    items.sort((a,b) => b.tijd - a.tijd);
+    items.forEach(d => {
+      const li = document.createElement("li");
+      li.textContent = `${new Date(d.tijd).toLocaleString()} – ${d.taak}: €${d.bedrag}`;
+      lijstGeschiedenis.appendChild(li);
+    });
+  });
+}
+
+// Realtime verversen als je kind verandert
+function refreshGeschiedenis() {
+  if (geschiedenisView.style.display === "block") {
+    showGeschiedenis(kindFilter.value, huidigeGeschiedenisType);
+  }
+}
+
+// Events
+btnTerug.onclick = () => { geschiedenisView.style.display="none"; standaardView.style.display="block"; };
+btnGeschiedenisTaken.onclick = () => showGeschiedenis(kindFilter.value,"taak");
+btnGeschiedenisUitgaven.onclick = () => showGeschiedenis(kindFilter.value,"uitgave");
+btnGeschiedenisSwitch.onclick = () => showGeschiedenis(kindFilter.value,huidigeGeschiedenisType==="taak"?"uitgave":"taak");
+
+zoekGeschiedenis.addEventListener("input", () => {
+  const f = zoekGeschiedenis.value.toLowerCase();
+  [...lijstGeschiedenis.children].forEach(li => {
+    li.style.display = li.textContent.toLowerCase().includes(f) ? "" : "none";
+  });
+});
+
+kindFilter.addEventListener("change", () => {
+  init();
+  refreshGeschiedenis();
+});
+
+// Init
+function init(){
+  const kind = kindFilter.value;
+  updateSaldo(kind);
+  listenMeldingen(kind);
+}
+init();
+
+// Service Worker
+if ('serviceWorker' in navigator){
+  navigator.serviceWorker.register('/ouder/service-worker.js')
+    .then(()=>console.log("Service worker geregistreerd"))
+    .catch(err=>console.error("SW fout:",err));
+}
+</script>
+</body>
+</html>
